@@ -1,0 +1,81 @@
+LINUX 3 TERMINAL RECORDING - COMMANDS EXPLAINED
+Recording: 2026-10-27-13-40-06.cast
+
+SCOPE AND IMPORTANT LIMITATION
+The browser provided only a partial text extraction from the open terminal recording. The commands below are the ones actually visible in that extraction. This is NOT a complete transcript of the recording. The professor may have performed other setup steps that are not visible here. Commands and fixes are distinguished from observed results.
+
+TOPIC: NFS EXPORTS AND MOUNTING
+The recording shows work in ~/nfssftpimage, attempting to mount the NFS export /sftpusers onto /mnt/sharemount.
+
+1. OBSERVED COMMAND
+mount 172.20.0.1:/sftpusers /mnt/sharemount
+Observed error: mount.nfs: access denied by server while mounting (null)
+Explanation: Requests an NFS mount of /sftpusers exported by server 172.20.0.1 at the local directory /mnt/sharemount. The server rejected the request. The '(null)' wording is part of the displayed error and does not, by itself, prove the cause.
+Check: Is /sftpusers exported to this client's IP? Is the NFS server running? Does the export permit the requested NFS version and client network?
+
+2. OBSERVED COMMAND
+mount -t 172.20.0.1:/sftpusers /mnt/sharemount
+Observed error: can't find in /etc/fstab
+Explanation: INCORRECT SYNTAX. -t expects a filesystem type, such as nfs, not a server:/path address. The command also lacks a separate source and destination in the expected form.
+Correct general syntax:
+mount -t nfs 172.20.0.1:/sftpusers /mnt/sharemount
+
+3. OBSERVED COMMAND
+mount -t nfs -o rw 172.20.0.1:/sftpusers /mnt/sharemount
+Observed error: mount.nfs: access denied by server while mounting (null)
+Explanation: The syntax is now correct. -t nfs specifies the filesystem type; -o rw requests read/write mounting. A valid command can still fail if the NFS server denies the client. Adding rw does NOT override the server's export permissions.
+
+4. OBSERVED COMMAND
+ls -ld /sftpusers/
+Observed output: drwxrwxrwx 2 root root 4096 Oct 27 14:14 /sftpusers/
+Explanation: Shows the directory itself, rather than listing its contents. drwxrwxrwx means mode 777, so any local user can read/write/traverse it subject to other controls. This is overly permissive for most real systems. It does not prove that NFS exports are correctly configured, and NFS export authorization is separate from filesystem permissions.
+
+5. OBSERVED COMMAND
+vim /etc/exports
+Explanation: Opens the NFS server's export configuration. This file defines which directories are exported and which client addresses can mount them, with options such as rw and sync. The exact changes made inside vim were NOT visible in the extracted text.
+Example only, not a claim about the professor's actual configuration:
+/sftpusers 172.20.0.0/16(rw,sync,no_subtree_check)
+Use the actual client subnet or IP, not a guessed one. After editing exports, typically run:
+exportfs -ra
+exportfs -v
+These reload and display exports. They were NOT confirmed in the visible recording.
+
+6. OBSERVED COMMAND
+mount -t nfs -o rw 127.0.0.1:/sftpusers /mnt/sharemount
+Observed error (first visible attempt): mount.nfs: access denied by server while mounting (null)
+Explanation: Tries the same export through localhost instead of 172.20.0.1. This is useful only if the NFS server is on the same machine. The server must also permit 127.0.0.1 as a client if that address is used.
+
+7. OBSERVED COMMANDS
+mount -t nfs -o rw 127.0.0.1:/sftpusers /mnt/sharemount
+mount -t nfs -o rw 127.0.0.1:/sftpusers /mnt/sharemount
+Explanation: Later repeated attempts appear in the captured text, but their final outputs are incomplete. Do NOT assume they succeeded merely because no error was captured. Verify with:
+findmnt /mnt/sharemount
+mount | grep /mnt/sharemount
+
+WHY 'ACCESS DENIED' CAN HAPPEN
+- The NFS export is missing from /etc/exports.
+- The client IP/subnet is not permitted by the export rule.
+- The export was edited but not reloaded using exportfs -ra.
+- The server is not exporting the expected path.
+- NFS version, networking, or firewall rules are incompatible.
+
+RECOMMENDED DIAGNOSTIC SEQUENCE (NOT OBSERVED IN RECORDING)
+On NFS server:
+  sudo exportfs -v
+  sudo systemctl status nfs-kernel-server
+  sudo ls -ld /sftpusers
+On client:
+  showmount -e 172.20.0.1
+  sudo mkdir -p /mnt/sharemount
+  sudo mount -t nfs 172.20.0.1:/sftpusers /mnt/sharemount
+  findmnt /mnt/sharemount
+Note: showmount may not report NFSv4-only exports reliably; exportfs -v on the server is more authoritative for configured exports.
+
+WHAT WE CAN AND CANNOT CONCLUDE
+CONFIRMED: An incorrectly formed -t command was tried; several NFS mount attempts received access-denied errors; /sftpusers had mode 777; /etc/exports was opened.
+NOT CONFIRMED: The contents of /etc/exports, whether an export was reloaded, the eventual successful mount, or the rest of the recording.
+
+STUDY TAKEAWAY
+Learn the syntax and troubleshooting logic rather than memorizing each trial-and-error command. The corrected mount command is:
+  sudo mount -t nfs SERVER_IP:/sftpusers /mnt/sharemount
+The server must actually export /sftpusers to the client's address. A 777 directory does not bypass NFS export rules.
