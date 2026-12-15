@@ -1,1 +1,22 @@
-fo;der here
+SFTP with Redundancy through Syncing    
+---------------------------------------
+Part 1: Create the docker image
+1. Our goal in this lab is to setup 2 load balanced SFTP servers, where all files will be stored in a backend NFS server
+2. Create a docker image using the following information
+  a. Use debian as the base image
+  b. Run apt update and apt install openssh-server, vim, rsync and cron
+  c. Add the group sftpusers to the container with the groupid 1050
+  d. Set the root password of the container to password
+  e. Add the following lines to the end of your /etc/ssh/sshd_config
+          
+  f. Create a start.sh to run sshd, cron, and incrond at startup, as follows:
+    i. /usr/sbin/cron
+    ii. /usr/sbin/sshd -D -E /var/log/sshd.log
+  g. Copy the start.sh to / in the container
+  h. Write a script sync.sh that will use rsync to mirror changes from each home directory in /sftpusers. Set 
+the IP address of the destination server to be a variable at the top.  Use root to complete the syncing.
+  i.Copy the sync.sh to / in the container
+  j.Add the line * * * * * root /sync.sh to /etc/crontab to run your script every minute
+  k. Create the directory /sftpusers in the image.
+  l. Have the entrypoint be /start.sh
+  m. Build the image and tag it as sftp-rsync
