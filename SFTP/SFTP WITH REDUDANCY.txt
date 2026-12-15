@@ -1,23 +1,23 @@
 SFTP Redundancy and NFS
 Objectives
 
-• Review NFS
-• Discuss options for SFTP redundancy
-• Create complex dockerfile's
-• Learn about rsync
-• Learn about incrond
+â€¢ Review NFS
+â€¢ Discuss options for SFTP redundancy
+â€¢ Create complex dockerfile's
+â€¢ Learn about rsync
+â€¢ Learn about incrond
 NFS Review
 
-• When using the NFS service there is a file /etc/exports
-• You can set NFS file shares on any directory based on host permission
-• For example you can say IP 192.168.1.1 has access to /shared with some additional options (discussed below)
+â€¢ When using the NFS service there is a file /etc/exports
+â€¢ You can set NFS file shares on any directory based on host permission
+â€¢ For example you can say IP 192.168.1.1 has access to /shared with some additional options (discussed below)
 
-• User permissions are based on the user-id (not to be confused with the username), this means that to properly mount and use a directory your user-ids have to match across systems
-• For example, on my laptop the "franco" account has a uid of 1000
-• On my vm the "franco" account also has a uid of 1000
+â€¢ User permissions are based on the user-id (not to be confused with the username), this means that to properly mount and use a directory your user-ids have to match across systems
+â€¢ For example, on my laptop the "franco" account has a uid of 1000
+â€¢ On my vm the "franco" account also has a uid of 1000
 ? this can be confirmed by using grep on /etc/passwd for the username
-• If my vm had a uid 1000 being a different user, for example saifee, then my permissions would be based on saifee's permissions on the NFS mount (not ideal)
-• NFS options
+â€¢ If my vm had a uid 1000 being a different user, for example saifee, then my permissions would be based on saifee's permissions on the NFS mount (not ideal)
+â€¢ NFS options
 ? Permissions:
 ? ro = read only
 ? rw = read write
@@ -27,56 +27,56 @@ NFS Review
 ? no_root_squash = will allow root permissions across NFS
 ? all_squash = force all users to access through the anonymous id
 ? anonuid and anongid = used to set anonymous user-id and group-id when squash is used instead of the default
-• we can use the mount command to mount NFS shares
+â€¢ we can use the mount command to mount NFS shares
 ? mount -t nfs -o rw 192.168.10.2:/share /mnt/share
 
 crontab review	
-• crontab allows us to run scheduled jobs
-• /etc/crontab is the global crontab config
-• the service process name is cron
+â€¢ crontab allows us to run scheduled jobs
+â€¢ /etc/crontab is the global crontab config
+â€¢ the service process name is cron
 
 SSH/SFTP Review
 
-• SSH allows for remote administration
-• SFTP allows for remote file transfers
-• chroot jails allow us to limit user access to their home directories look like /
+â€¢ SSH allows for remote administration
+â€¢ SFTP allows for remote file transfers
+â€¢ chroot jails allow us to limit user access to their home directories look like /
 ? to setup a chroot jail the user must not be able to write to their home directory for security reasons
 ? drwxr-x--- 2 root ftpuser1 4096 Oct 19 16:28 /home/ftpuser1
-• Once their home directory permissions are setup correctly in /etc/ssh/sshd_config add the following config
+â€¢ Once their home directory permissions are setup correctly in /etc/ssh/sshd_config add the following config
 
-• use ssh-keygen -t ed25519 to generate a key for key authentication
+â€¢ use ssh-keygen -t ed25519 to generate a key for key authentication
 ? put the key in /root/.ssh/authorized_keys
 docker with nfs volumes	
-• docker supports the ability for NFS volumes to be mounted within the container
-• we are going to use NFS as a common storage for our multiple SFTP servers
-• first you have to create a defined volume in docker
+â€¢ docker supports the ability for NFS volumes to be mounted within the container
+â€¢ we are going to use NFS as a common storage for our multiple SFTP servers
+â€¢ first you have to create a defined volume in docker
 ? ex: docker volume create --driver local --opt type=nfs --opt o=addr=172.17.0.1,rw --opt device=:/sftp sftpvol
 ? 172.17.0.1 is the IP of the NFS share
 ? /sftp is the NFS share location on the server
 ? sftpvol is the name we chose for the volume
-• then when created an image you add it as a volume
+â€¢ then when created an image you add it as a volume
 ? ex: docker create --name fs2 -v sftpvol:/sftp sftps
 ? sftpvol is the name of the docker volume
 ? /sftp is where we are mounting the volume to in the container
 Complex docker files	
-• Sometimes we need to create our own docker images with multiple services
-• For our class we are going to start from the debian base image
-• you can then use RUN to start setting up the container image
-• define a start command with ENTRYPOINT the value is an array of strings, a program followed by arguments
+â€¢ Sometimes we need to create our own docker images with multiple services
+â€¢ For our class we are going to start from the debian base image
+â€¢ you can then use RUN to start setting up the container image
+â€¢ define a start command with ENTRYPOINT the value is an array of strings, a program followed by arguments
 -sometimes it is a good idea to define a script as the starting point and copy that script inside the container
 
 rsync	
-• rsync is a great tool to copy changed files from one source to another, when hosting 2 file servers for receiving files
+â€¢ rsync is a great tool to copy changed files from one source to another, when hosting 2 file servers for receiving files
 ? -a allows us to maintain permissions on sync
 ? -z is good for remote to compress streams of transmissions
 ? --delete add at the end to delete files be careful this is not a bidirectional sync files will be lost
-• rsync can be used over ssh
-• rsync -az /home/user1/in/ root@172.17.0.3:/home/user1/in
+â€¢ rsync can be used over ssh
+â€¢ rsync -az /home/user1/in/ root@172.17.0.3:/home/user1/in
 
 incrond	
-• incron allows us to react to file changes as an event
-• you can define an incrond config file and react to
-• events we can listen for
+â€¢ incron allows us to react to file changes as an event
+â€¢ you can define an incrond config file and react to
+â€¢ events we can listen for
 ? IN_ACCESS File was accessed (read) (*)
 ? IN_ATTRIB Metadata changed (permissions, timestamps, extended attributes, etc.) (*)
 ? IN_CLOSE_WRITE File opened for writing was closed (*)
@@ -89,13 +89,13 @@ incrond
 ? IN_MOVED_FROM File moved out of watched directory (*)
 ? IN_MOVED_TO File moved into watched directory (*)
 ? IN_OPEN File was opened (*)
-• IN_ALL_EVENTS can be used to listen to all events
-• values in your incrontab file
+â€¢ IN_ALL_EVENTS can be used to listen to all events
+â€¢ values in your incrontab file
 ? $@ watched filesystem path (see above)
 ? $# event-related file name
 ? $% event flags (textually)
 ? $& event flags (numerically)
-• incron can be used to automatically process new files
+â€¢ incron can be used to automatically process new files
 
 
 
