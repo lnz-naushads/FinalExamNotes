@@ -1,0 +1,76 @@
+--------------------------
+Where wireguard is used
+-----------------------------
+Mesh network
+=============
+> Wireguard is a VPN software that allows you to host a mesh VPN network.
+> It is a great way to link various sites together
+> Generally we use Wireguard in conjunction with some kind of proxy software (like nginx) to isolate services
+> you can also have routing through wireguard and choose networks the peers are allowed to see (however there can be some
+security implications)
+> wireguard uses UDP to reduce overhead
+> Review network topology diagram during lecture
+
+Client-server model (hub and spoke)
+=======================================
+> Wireguard can also be used in a hub and spoke manner meaning 1 server with multiple clients
+> this can be useful when not all node have access to an external IP directly, or ports cannot be forwarded
+> using the client-server model can allow you to have access to a network from outside the network
+> you can use nftables to configure NAT on Linux and enable IP forwarding on the Linux kernel to providing routing
+> additionally you can change the DNS server allowing you to use an internal DNS server if needed
+
+--------------------
+INSTALLATION PKGS
+--------------------
+wireguard, nftables, resolvconf
+
+-----------------------
+Configuring Wireguard
+-----------------------
+> the ```wg``` command lets you generate keys
+>> ```wg genkey``` generates a private key
+>>>> ```wg genkey > /etc/wireguard/private.key```
+>> ```wg pubkey < private.key``` generates a public key from a private key
+>>>> ``` cat /etc/wireguard/private.key | wg pubkey > /etc/wireguard/public.key ```
+>> ```wg genpsk``` generates a preshared key for extra security
+>>>> ``` wg genpsk > /etc/wireguard/psk.key ```
+> ```wg show``` shows the current status of wireguard
+
+Config example
+===============
+>  Wireguard configuration is broken into 2 parts, [Interface] and [Peer]
+
+[Interface]
+PrivateKey = {private key}
+Address = 10.25.81.71/24
+ListenPort = 51000
+
+> ListenPort is the UDP port to listen on
+> PrivateKey is the private key of the server gerenated with ```wg```
+> Address is the network address chosen for the connection
+
+[Peer]
+PublicKey = {public key of peer}
+PresharedKey = {preshared key}
+AllowedIPs = 10.25.81.65/32
+Endpoint = 192.168.122.65:51000
+
+> PublicKey will be the public key of peer key
+> Preshared key is where you add the psk generated for additional security
+> AllowedIPs are the allowed networks the client can connect to
+> Endpoint is the endpoint of the client (optional, but should be used to either side can initiate the connection)
+
+------------------------
+nftable
+------------------
+nftable
+> if you need to configure NAT on your wireguard interface you can use something like this in your config:
+> Note these should be on one line
+
+PostUp = nft add table ip wireguard; 
+PostUp = nft add chain ip wireguard wireguard_chain { type nat hook postrouting priority srcnat\; policy accept\;}; 
+PostUp = nft add rule ip wireguard wireguard_chain ip saddr 10.42.71.0/24 counter packets 0 bytes 0 masquerade; 
+PostDown = nft delete table ip wireguard; 
+
+> Make sure to isolated what you are using NAT on to not interfere with other service
+
