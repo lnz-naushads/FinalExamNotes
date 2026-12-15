@@ -1,0 +1,60 @@
+Part 1: Create the docker image
+
+1. Our goal in this lab is to setup 2 load balanced SFTP servers, where all files will be stored in a backend NFS server
+2. Create a docker image using the following information
+  a. Use debian as the base image
+  b. Run apt update and apt install openssh-server and vim
+  c. Add the group sftpusers to the container with the groupid 1050
+  d. Set the root password of the container to password
+  e. Add the following lines to the end of your ```/etc/ssh/sshd_config```
+
+```
+PermitRootLogin yes
+Match Group sftpusers
+  ForceCommand internal-sftp
+  AllowTCPForwarding no
+  ChrootDirectory %h
+```
+  f.Create a start.sh to run sshd at startup (located at /usr/sbin/sshd), as follows:
+    i./usr/sbin/sshd -D -E /var/log/sshd.log
+  g. Copy the start.sh to / in the container
+  h. Have the entrypoint be /start.sh
+3. Build the image and tag it as sftp-nfs
+
+Part 2: Configure NFS and create the docker volume
+1. On your virtual machine install nfs-kernel-server
+2. Create a directory called /sftphome
+3. Host your NFS server to be accessible to anything on the docker network and anything on your virtual machines 
+network 
+4. Create the docker volume using docker create volume with the appropriate options and call it sftphomevol
+
+Part 3: Create 2 SFTP Server Containers 
+1. Create 2 containers called fs-nfs1 and fs-nfs2 make sure to mount your /sftphome volume at /sftphome, use the 
+image you build sftp-nfs
+2. Ensure they are both running, and test using ssh with the root account
+
+Part 4: Create a script to create users
+1. Create a script on your VM that will create user accounts on both docker images
+  a. The user account should have a home directory in /sftphome/ 
+  b. The script should not use useradd to create the directory
+  c. The script should set the shell of the user to /sbin/nologin
+  d. The script should set an additional supplementary group as sftpusers
+  e. The script should set the password of each user to welcome (in reality we would auto generate a 
+password with something similar to a password generate script you created last semester but for ease 
+of lab testing lets stick to welcome)
+  f.
+The script should set the userid starting from 2000 and keep track of the current userID by saving the 
+last used number to a file in /root/activeUser
+2. The script should then setup the proper account home directory in /sftphome with the appropriate permissions 
+for a chroot
+
+Part 5: Configure Nginx Stream Load Balancing
+1. On your virtual machine install libnginx-mod-stream
+2. Setup nginx to do a least connection load balance between your 2 sftp servers on port 50022
+3. Test your sftp connections, upload 2 files from each user, look through the sshd logs on each container to 
+determine which server has handled the request
+
+Part 6: More Practice and Testing
+1. Create 10 more SFTP users with your script
+2. Create a second script to do automatic SFTP uploads and set the process to the background so we can have 
+multiple run simultaneously (similar to lab 2 where we did the curl … & )
