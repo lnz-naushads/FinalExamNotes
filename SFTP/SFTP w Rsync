@@ -8,8 +8,14 @@ Part 1: Create the docker image
   c. Add the group sftpusers to the container with the groupid 1050
   d. Set the root password of the container to password
   e. Add the following lines to the end of your /etc/ssh/sshd_config
-          
-  f. Create a start.sh to run sshd, cron, and incrond at startup, as follows:
+  
+PermitRootLogin yes
+Match Group sftpusers
+  ForceCommand internal-sftp
+  AllowTcpForwarding no
+  ChrootDirectory %h
+
+  f. Create a start.sh to run sshd, cron and incrond at startup, as follows:
     i. /usr/sbin/cron
     ii. /usr/sbin/sshd -D -E /var/log/sshd.log
   g. Copy the start.sh to / in the container
@@ -20,3 +26,35 @@ the IP address of the destination server to be a variable at the top.  Use root 
   k. Create the directory /sftpusers in the image.
   l. Have the entrypoint be /start.sh
   m. Build the image and tag it as sftp-rsync
+
+Part 2: Create 2 SFTP Server Containers 
+1. Create 2 containers called fs-rsync1 and fs-rsync2 make sure to use the image you build sftp-rsync
+2. Ensure they are both running, and test using ssh with the root account
+3. Modify the sync script on each server to set the correct IP address of each container (on container 1 set the IP to 
+container 2 to sync in that direction, vise versa on container 2).
+4. Setup the root user to use key authentication to connect to the opposite container
+
+Part 3: Create a script to create users
+1. Create a script on your VM that will create user accounts on both docker images
+  a. The user account should have a home directory in /sftphome/ 
+  b. The script should not use useradd to create the directory
+  c. The script should set the shell of the user to /sbin/nologin  
+  d. The script should set an additional supplementary group as sftpusers
+  e. The script should set the password of each user to welcome (in reality we would auto generate a 
+password with something similar to a password generate script you created last semester but for ease 
+of lab testing lets stick to welcome)
+  f.The script should set the userid starting from 2000 and keep track of the current userID by saving the 
+last used number to a file in /root/activeUser
+2. The script should then setup the proper account home directory in /sftpusers on both servers.
+
+Part 4: Configure Nginx Stream Load Balancing
+1. On your virtual machine install libnginx-mod-stream
+2. Setup nginx to do a least connection load balance between your 2 sftp servers on port 50033
+3. Test your sftp connections, upload 2 files from each user, look through the sshd logs on each container to 
+determine which server has handled the request
+4. After the crontab time has elapsed verify the files have been synced.
+
+Part 5: More Practice and Testing
+1. Create 10 more SFTP users with your script
+2. Create a second script to do automatic SFTP uploads and set the process to the background so we can have 
+multiple run simultaneously (similar to lab 2 where we did the curl … & )
