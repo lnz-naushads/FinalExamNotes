@@ -1,0 +1,260 @@
+MIT550 LINUX 3 | EXAM CHEATSHEET
+NFS + DOCKER + SFTP + RSYNC + CRON + INCROND + NGINX
+===================================================
+Based on the Lab 8 and Lab 9 instructions discussed in this chat, plus the visible NFS terminal excerpt. This is a study reference, not a verbatim professor transcript.
+
+QUICK MAP
+Previous lab: NFS export -> mount shared directory.
+Lab 8: Two SFTP containers -> rsync files in BOTH directions every minute -> Nginx TCP load balancing on port 50033.
+Lab 9: Two SFTP containers -> incrond watches uploaded files -> processor copies them to VM -> Nginx TCP load balancing on port 50044.
+IMPORTANT: NFS shared storage and rsync replication are different designs. Follow the particular lab's detailed instructions. Lab 8's opening mentions backend NFS but its graded steps specify container-to-container rsync.
+
+PLACEHOLDERS: SERVER_IP, CLIENT_IP, CONTAINER1_IP, CONTAINER2_IP, VM_IP, VM_USER, USERNAME. Replace these with actual values.
+
+1 | FAST DIAGNOSTIC COMMANDS
+----------------------------
+ip -br addr                  Show interfaces and IPs
+ip route                     Show routing table
+ss -ltnp                     Show listening TCP ports
+systemctl status SERVICE     Check service state
+journalctl -u SERVICE -n 50  Show recent service logs
+docker ps -a                 List containers, including stopped ones
+docker logs NAME             Read container startup errors
+docker exec -it NAME bash    Open shell inside container
+docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' NAME
+                              Get container IP (for a single-network container)
+findmnt /mnt/sharemount      Verify NFS mount exists
+
+2 | NFS SERVER AND CLIENT (PREVIOUS LAB)
+----------------------------------------
+On NFS SERVER (Ubuntu/Debian example):
+  sudo apt update
+  sudo apt install -y nfs-kernel-server
+  sudo mkdir -p /sftpusers
+  sudo nano /etc/exports
+
+Example /etc/exports line, allowing a SPECIFIC client:
+  /sftpusers CLIENT_IP(rw,sync,no_subtree_check)
+Or a verified subnet, e.g. 172.20.0.0/16 if that is truly the client network.
+
+  sudo exportfs -ra          Reload exports after changes
+  sudo exportfs -v           Show effective exports
+  sudo systemctl status nfs-kernel-server
+
+On NFS CLIENT:
+  sudo apt install -y nfs-common
+  sudo mkdir -p /mnt/sharemount
+  sudo mount -t nfs SERVER_IP:/sftpusers /mnt/sharemount
+  findmnt /mnt/sharemount
+  ls -la /mnt/sharemount
+  sudo umount /mnt/sharemount
+
+Persistent /etc/fstab entry (after testing manual mount):
+  SERVER_IP:/sftpusers /mnt/sharemount nfs defaults,_netdev 0 0
+  sudo mount -a              Test fstab entry
+
+FLAGS: -t nfs = filesystem type; -o rw = request read/write; _netdev = network filesystem dependency.
+ERROR: 'mount.nfs: access denied by server' -> check /etc/exports client IP, exportfs -ra/-v, NFS service and firewall. Local chmod 777 does NOT grant NFS export access.
+ERROR: 'mount -t SERVER_IP:/path /mnt/...' -> WRONG: -t needs 'nfs'.
+CAUTION: /sftpusers permissions should be deliberate; 777 is usually unsafe. NFS root_squash can affect root-owned files.
+
+3 | DOCKER IMAGE FOR LAB 8 (RSYNC)
+--------------------------------
+Example Dockerfile in a build directory:
+  FROM debian:stable-slim
+  RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server openssh-client vim rsync cron && rm -rf /var/lib/apt/lists/*
+  RUN groupadd -g 1050 sftpusers && echo 'root:password' | chpasswd && mkdir -p /run/sshd /sftpusers /sftphome
+  RUN sed -i 's@^Subsystem[[:space:]]\+sftp.*@Subsystem sftp internal-sftp@' /etc/ssh/sshd_config
+  RUN printf '\nPermitRootLogin yes\nPasswordAuthentication yes\nMatch Group sftpusers\n    ChrootDirectory /sftpusers/%%u\n    ForceCommand internal-sftp\n    AllowTcpForwarding no\n    X11Forwarding no\n' >> /etc/ssh/sshd_config
+  COPY start.sh /start.sh
+  COPY sync.sh /sync.sh
+  RUN chmod +x /start.sh /sync.sh && echo '* * * * * root /sync.sh' >> /etc/crontab
+  ENTRYPOINT ["/start.sh"]
+
+NOTE: In sshd_config itself, ChrootDirectory uses %u (one percent sign); in a Dockerfile RUN printf format string, %%u produces literal %u. For classroom use only: root password and password login are insecure.
+
+start.sh:
+  #!/bin/sh
+  set -e
+  mkdir -p /run/sshd
+  /usr/sbin/cron
+  exec /usr/sbin/sshd -D -E /var/log/sshd.log
+
+sync.sh (one-way; edit DEST for each container):
+  #!/bin/sh
+  DEST="CONTAINER2_IP"
+  /usr/bin/rsync -az -e 'ssh -o BatchMode=yes' /sftpusers/ "root@${DEST}:/sftpusers/"
+
+Build and run:
+  docker build -t sftp-rsync .
+  docker run -d --name fs-rsync1 -p 2221:22 sftp-rsync
+  docker run -d --name fs-rsync2 -p 2222:22 sftp-rsync
+  docker ps
+  docker exec fs-rsync1 /usr/sbin/sshd -t
+
+Lab 8: set DEST on fs-rsync1 to container 2 IP; set DEST on fs-rsync2 to container 1 IP. For an already running container, edit /sync.sh in EACH container or copy the revised script with docker cp. Set root SSH public-key access in both directions and test SSH from each container before relying on cron.
+
+RSYNC FLAGS:
+  -a archive: recursive + preserve most metadata
+  -v verbose; -z compress; -n dry-run; --delete delete destination extras (DANGEROUS)
+  /source/ copies CONTENTS; /source copies the DIRECTORY itself into destination.
+  rsync -avzn /sftpusers/ root@DEST:/sftpusers/   # Preview
+  rsync -avz /sftpusers/ root@DEST:/sftpusers/    # Transfer
+
+WARNING: Two independent bidirectional rsync jobs can overwrite newer changes, race, or fail to propagate deletions. They are not a robust conflict-resolution system. Avoid --delete in this lab unless explicitly required.
+
+4 | SSH KEY AUTHENTICATION
+-------------------------
+On SOURCE machine/account:
+  ssh-keygen -t ed25519
+  ssh-copy-id root@DEST_IP             # First-time key setup, if allowed
+  ssh -o BatchMode=yes root@DEST_IP true
+
+Alternative: append contents of ~/.ssh/id_ed25519.pub to destination account's ~/.ssh/authorized_keys. Destination ~/.ssh should be mode 700; authorized_keys mode 600, owned by the account. Accept and verify host key on first connection; cron must not wait for a password or trust prompt.
+
+For Docker, ssh-copy-id from VM to a container with mapped port:
+  ssh-copy-id -p 2221 root@127.0.0.1
+  ssh -p 2221 root@127.0.0.1
+Inside container, 127.0.0.1 is that CONTAINER, not the VM.
+
+5 | SFTP USERS + CHROOT (BOTH LABS)
+----------------------------------
+Lab requirements: accounts on BOTH containers, UID starting 2000; track last UID in VM /root/activeUser; home /sftphome/USERNAME; shell /sbin/nologin; supplementary group sftpusers; password welcome; create home directories with mkdir, NOT useradd's -m option.
+
+Inside EACH container, for example USERNAME=alice and UID=2000:
+  useradd -u 2000 -d /sftphome/alice -M -s /usr/sbin/nologin -G sftpusers alice
+  echo 'alice:welcome' | chpasswd
+  mkdir -p /sftphome/alice /sftpusers/alice/in
+  chown root:root /sftpusers/alice
+  chmod 755 /sftpusers/alice
+  chown alice:sftpusers /sftpusers/alice/in /sftphome/alice
+  chmod 750 /sftpusers/alice/in
+
+WHY: ChrootDirectory /sftpusers/%u must be root-owned and NOT writable by group/others. Users upload to /in, a writable child directory. The account's /sftphome/alice is its configured passwd home; when using chrooted internal-sftp, you may need to set an appropriate starting directory (e.g. ForceCommand internal-sftp -d /in) because /sftphome/alice may not exist inside the chroot. Test login and pwd with sftp.
+
+VM UID tracking concept:
+  last=$(cat /root/activeUser 2>/dev/null || echo 1999)
+  next=$((last+1))
+  # Create the same username/UID on BOTH containers, verify success
+  echo "$next" > /root/activeUser
+Do not advance the file if only one container succeeded. Prevent duplicate usernames/UIDs. Use a VM script with ssh -p 2221 and ssh -p 2222 to run useradd commands remotely.
+
+6 | CRON (LAB 8)
+----------------
+System crontab /etc/crontab uses SIX fields before command:
+  MIN HOUR DAY MONTH WEEKDAY USER COMMAND
+  * * * * * root /sync.sh
+
+Meaning: every minute, as root, run /sync.sh.
+  crontab -l               List CURRENT USER'S personal crontab (different format)
+  cat /etc/crontab         View system crontab
+  ps aux | grep '[c]ron'   Check daemon
+  /sync.sh                 Run manually to troubleshoot
+
+Common mistake: putting 'root' in a PERSONAL crontab entry (personal crontabs have no user field). Use absolute paths in cron scripts.
+
+7 | NGINX TCP STREAM LOAD BALANCING (BOTH LABS)
+------------------------------------------------
+On VM:
+  sudo apt update
+  sudo apt install -y nginx libnginx-mod-stream
+
+Add a top-level stream block to /etc/nginx/nginx.conf, OUTSIDE http{}:
+  stream {
+      upstream sftp_backends {
+          least_conn;
+          server 127.0.0.1:2221;
+          server 127.0.0.1:2222;
+      }
+      server {
+          listen 50033;  # Lab 8; use 50044 for Lab 9
+          proxy_pass sftp_backends;
+          proxy_connect_timeout 10s;
+          proxy_timeout 1h;
+      }
+  }
+
+If both labs are active, use separate stream server blocks/listeners and their corresponding backend container ports. The upstream ports above are VM-published Docker ports, NOT container internal IPs.
+
+  sudo nginx -t
+  sudo systemctl restart nginx
+  sudo ss -ltnp | grep 50033
+  sftp -P 50033 alice@127.0.0.1
+  # in sftp prompt: put test.txt in/test.txt
+
+'least_conn' sends each NEW TCP session to the backend with fewer active connections; it does not alternate files in a single SFTP session.
+Inspect logs:
+  docker exec fs-rsync1 tail -n 30 /var/log/sshd.log
+  docker exec fs-rsync2 tail -n 30 /var/log/sshd.log
+
+8 | LAB 9: INCROND FILE PROCESSING
+---------------------------------
+Lab 9 uses Debian + openssh-server + vim + incron (package) + openssh-client; its example startup launches incrond and sshd. Use cron too only if needed. Image tag: sftp-processing. Containers: fs-processing1 and fs-processing2. Nginx port: 50044.
+
+start.sh:
+  #!/bin/sh
+  set -e
+  mkdir -p /run/sshd
+  /usr/sbin/incrond
+  exec /usr/sbin/sshd -D -E /var/log/sshd.log
+
+Install: apt-get install -y incron openssh-client
+
+An /etc/incron.d/alice rule:
+  /sftpusers/alice/in IN_CLOSE_WRITE,IN_MOVED_TO /processor.sh $@ $# $% $&
+
+TOKENS: $@ watched path; $# filename; $% event name; $& numeric event mask.
+IN_CLOSE_WRITE = file closed after writing (good for completed uploads).
+IN_MOVED_TO = file moved into watched directory (common atomic upload pattern).
+
+processor.sh (simple classroom version; quote and validate arguments):
+  #!/bin/sh
+  DIR="$1"; FILE="$2"; EVENT="$3"; CODE="$4"
+  [ -f "$DIR/$FILE" ] || exit 0
+  USERNAME=$(basename "$(dirname "$DIR")")
+  /usr/bin/scp -o BatchMode=yes -- "$DIR/$FILE" "VM_USER@VM_IP:/srv/sftp-received/$USERNAME/"
+
+The destination directory on VM must exist and be writable by VM_USER. Container root needs passwordless SSH to VM_USER on VM_IP; test from BOTH containers. Filename whitespace can break incrond's command argument splitting, so treat this as a classroom example, not a production-safe general filename handler.
+
+Test:
+  docker exec fs-processing1 cat /etc/incron.d/alice
+  docker exec fs-processing1 ps aux
+  docker exec fs-processing1 ls -la /sftpusers/alice/in
+  sftp -P 50044 alice@127.0.0.1
+  # upload to in/ and check VM destination
+
+9 | TESTING + TROUBLESHOOTING CHECKLIST
+--------------------------------------
+[ ] docker ps shows BOTH containers running
+[ ] docker exec NAME /usr/sbin/sshd -t passes
+[ ] root SSH works to each backend via mapped VM port
+[ ] sftp user exists on BOTH containers with same UID
+[ ] /sftpusers/USERNAME root-owned; /in user-writable
+[ ] passwordless SSH works in the direction of rsync/scp
+[ ] nginx -t passes and expected port is listening
+[ ] Lab 8: cron running, /sync.sh executable, files copied after >= 1 minute
+[ ] Lab 9: incrond running, rule exists, file copied to VM
+[ ] Review /var/log/sshd.log on both backends
+
+Common problems:
+Permission denied (publickey): key missing, bad ownership/mode, wrong user or host.
+Connection refused: sshd/nginx not running, wrong IP/port, firewall.
+Bad ownership or modes for chroot directory: /sftpusers/USERNAME must be root-owned, not group/other writable.
+No sync: cron daemon missing, bad /sync.sh permissions, SSH prompt, wrong destination IP.
+No incrond copy: wrong watch path/event, no daemon, processor not executable, scp auth/destination problem.
+NFS access denied: check export client list and reload exports; chmod 777 is not the fix.
+
+10 | EXAM TRAPS / QUICK REMINDERS
+--------------------------------
+- Lab 8 Nginx port = 50033; Lab 9 = 50044.
+- Dockerfile ENTRYPOINT ["/start.sh"] keeps sshd foreground via exec sshd -D.
+- Debian package is 'incron'; daemon binary is 'incrond'.
+- cron runs on schedule; incrond reacts to filesystem events.
+- NFS mounts shared storage; rsync makes separate copies.
+- rsync without --delete does not propagate deletions.
+- 'Subsystem sftp' must not be duplicated in sshd_config.
+- /etc/crontab includes a USER column; crontab -e does not.
+- Avoid copying the professor's failed commands without understanding the error.
+- Lab example passwords 'password'/'welcome' and root SSH are for an isolated class VM only.
+
+SOURCE BASIS: Lab 8 SFTP with Redundancy through rsync.pdf; Lab 9 SFTP with Redundancy through incrond processing.pdf; visible excerpt from the 2026-10-27 terminal recording. NFS details beyond the visible excerpt are illustrative commands, not confirmed verbatim lab instructions.
