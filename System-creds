@@ -1,0 +1,36 @@
+INFORMATION
+-------------
+- systemd-creds can be used to secure credentials for services
+- systemd-creds the tpm2 hardware module if available to encrypt passwords
+----- if the tpm module is not available it will use standard encryption practices
+- systemd-creds recommends encrypting your harddrive to protect the encryption key
+- There are a couple ways to handle encrypting passwords
+----- The first way is to encrypt a file using the following command
+      ``` systemd-creds --name={run time file name} encrypt {plain text file} {encrypted file location} ```
+- this command will encrypt a plain text file, and create an encrypted file
+----- The second way is to encrypt a password using ```system-ask-password```
+    ``` systemd-ask-password -n | systemd-creds encrypt --name={run time file name} -p - ``` 
+----- this will output the password config to add to your systemd file
+----- You can test ```systemd-run -P --wait -p LoadCredentialEncrypted=ciphertext.cred:{/path/to/credential/file} systemd-creds cat {credential file name}```
+----- The password will then be in a file based on the name selected in the above commands in a directory provided by the
+environment variable ```CREDENTIALS_DIRECTORY```
+
+[SERVICE]
+----------
+[Unit]
+Description=App
+Documentation=http://urltodocs.doc
+After=network.target
+
+[Service]
+Type=simple
+SetCredentialEncrypted=secret-password:\
+Whxqht+dQJax1aZeCGLxmiAAAAABAAAADAAAABAAAAAnzwCbxVQP8KjI/7cAAAAAEZC6g \
+4qkILOpoMtyhKP1JHRrAFQbSLknaQRLubDQXqjTPyLokVRlDG17gnuo8W29Xk/Qrjbrpj \
+UM7mkUS2jHP4g7NxA=
+#LoadCredentialEncrypted=/etc/secret-file.cred
+User=_node
+ExecStart=/usr/bin/node /opt/app/index.js
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
