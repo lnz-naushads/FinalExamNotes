@@ -1,0 +1,42 @@
+Compiling Software and git
+------------------------------------
+Objectives
+• Learn about compiling C programs
+• Learn about learning dependencies for python or node.js
+• Learn about git for configuration files
+----------------------------------------------------------
+
+Compiling C/C++ Software
+---------------------------------------------
+> You'll the following tools to compile C/C++ software make, gcc, and g++
+> Sometimes you may find the need to get the latest version of software, and there is no repository to get the software
+> Compiling software takes time
+> Most C/C++ based software will come with a "configure" script run ```./configure``` to create the Makefile
+>>> The make file will contain steps to compile the software for the make program
+>>> The configure program will ensure all libraries needed exist (or fail if they do not, in which case you will need to install
+additional libraries)
+> Once the make file is created, run the ```make``` command to compile your software
+> Optionally you can use ```make install``` to install the software to the standard location (though most of the time this is not
+recommended if it is a commonly used piece of software)
+
+Interpretive languages
+---------------------------
+> generally for interpretive languages you are going to use a library manager like ```npm``` and ```git``` to install depencides
+> then you can just run the software
+
+git
+-------------
+> git is a tool used for source control
+> it can be used for both configuration files and software development
+> git repositories can be used without github, or another git upstream to maintain a history of changes
+
+> basic git commands
+===================== 
+git clone {url} - clone a repository
+git pull - while in a git managed directory that has a remote repository pull the latest changes
+git stage {file} - prepare changes to a file to be committed
+git commit - commit changes to the repository 
+git log {file} - view change history on a file
+git show {commmit hash}:{file} - show the file history of git in the directory
+• 
+git show {commmit hash}:{file} - show the file history of git in the directory
