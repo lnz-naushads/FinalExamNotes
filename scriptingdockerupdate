@@ -1,0 +1,9 @@
+When scripting for a docker container, and needing to update files in the docker container consider the following lines they may help
+
+ echo $USERNAME:password | docker exec -i upssftp1 chpasswd 
+
+ echo $USERNAME:password | docker exec -i upssftp2 chpasswd 
+
+ echo '/sftphome/'$USERNAME'/in IN_CLOSE_WRITE /uploadtoupstream.sh "$@" "$#" ' | docker exec -i upssftp1 tee /etc/incron.d/sftp.conf 
+
+ echo '/sftphome/'$USERNAME'/in IN_CLOSE_WRITE /uploadtoupstream.sh "$@" "$#" ' | docker exec -i upssftp2 tee /etc/incron.d/sftp.conf
