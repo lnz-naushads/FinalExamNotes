@@ -1,0 +1,82 @@
+go to /usr/bin or /opt
+  this is where you will store your app files
+  create a script file:
+    #!/bin/bash
+    echo "hello, world!"
+
+  change the file permissions to make it executable
+
+cd to:
+/etc/systemd/system
+  --- create: myapp.service
+  --- optional: create a service user with group to assign
+  
+myapp.service contents:
+
+[Unit]
+Description=Script Daemon For Test User Services
+
+[Service]
+Type=simple
+User=
+Group=
+ExecStart=/usr/local/bin/user_service
+Restart=on-failure
+#StandardOutput=file:%h/log_file
+
+[Install]
+WantedBy=default.target
+
+to get output log without log file:
+sudo journalctl -u myapp.service
+
+-----------------------------
+RUNNING AND MANAGING SERVICES
+------------------------
+
+sudo systemctl start myapp.service
+sudo systemctl enable myapp.service # boot run
+sudo systemctl start myapp.service
+sudo systemctl restart myapp.service
+sudo systemctl stop myapp.service
+
+----------------------
+SERVICE USER
+---------------
+sudo useradd -r -s /usr/sbin/nologin -M myappuser
+sudo groupadd myapp
+sudo usermod -aG myapp myappuser
+
+-----------------
+SET PERMISSIONS 
+-----------------
+sudo mkdir -p /opt/my_service
+sudo chown serviceuser:serviceGroup /opt/my_service
+sudo chmod 750 /opt/my_service
+
+-------------------------------
+CREATE AND CONFIGURE SERVICE
+--------------------------------
+1. Create the Service File
+sudo  vim /etc/systemd/system/myservice.service
+
+2. Define The Service
+[Unit]
+Description=My Custom Service
+After=network.target
+
+[Service]
+Type=simple
+User=serviceuser
+Group=serviceGroup
+ExecStart=/bin/bash /opt/my_service/my_script.sh
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+
+3. Reload the systemd Daemon
+sudo systemctl daemon-reload
+
+
+
