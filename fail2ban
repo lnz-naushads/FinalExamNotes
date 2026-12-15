@@ -1,0 +1,24 @@
+fail2ban
+----------
+> fail2ban is a service that allows you to ban IP addresses with repeated failures to authenticate (or other logged events)
+> fail2ban has many preconfigured jails, you can however add more as well
+> to unban an IP use ```fail2ban-client set {jail} unbanip {ip}```
+> to check the status of fail2ban use ```fail2ban-client status```
+> to check the status of a particular jail (including banned IPs) use ```fail2ban-client status {jail}```
+> create a new regex filter in ```/etc/fail2ban/filter.d```
+
+[Definition]
+failregex = ^<HOST> .*404.*$
+
+> add a jail conf
+
+[customFilter]
+backend = auto
+enabled = true
+port = 80,443
+protocol = tcp
+filter = customFilter
+maxretry = 3
+bantime = 86400
+findtime = 43200
+logpath = /var/log/nginx/access.log
